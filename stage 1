@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Spanish IGCSE Vocabulary Tester</title>
+<style>
+  body { font-family: Arial, sans-serif; text-align: center; background: #f7f7f7; margin: 0; padding: 20px; }
+  h1 { color: #2c3e50; }
+  select, input[type=text], button { padding: 8px; margin: 5px; font-size: 1em; }
+  #quiz-container { background: white; padding: 20px; border-radius: 6px; display: inline-block; margin-top: 10px; }
+  .stats { margin-top: 15px; font-weight: bold; }
+  #result { margin-top: 10px; font-weight: bold; }
+  fieldset { border: 1px solid #ccc; padding: 10px; margin-top: 10px; display: inline-block; }
+</style>
+</head>
+<body>
+
+<h1>Spanish IGCSE Vocabulary Tester</h1>
+
+<div id="setup">
+  <label>Test direction: </label>
+  <select id="direction">
+    <option value="es-en">Spanish → English</option>
+    <option value="en-es">English → Spanish</option>
+  </select><br>
+
+  <label>Topic: </label>
+  <select id="topicSelect"></select><br>
+
+  <label><input type="checkbox" id="skipMastered"> Skip mastered words</label><br>
+  <button onclick="startQuiz()">Start Practice</button>
+
+  <fieldset>
+    <legend>Add New Word</legend>
+    <input type="text" id="newEs" placeholder="Spanish word">
+    <input type="text" id="newEn" placeholder="English word">
+    <input type="text" id="newTopic" placeholder="Topic">
+    <button onclick="addWord()">Add</button>
+    <div id="addStatus"></div>
+  </fieldset>
+</div>
+
+<div id="quiz-container" style="display:none;">
+  <div id="word"></div>
+  <input type="text" id="answer" placeholder="Type your answer" onkeypress="if(event.key==='Enter')checkAnswer()">
+  <button onclick="checkAnswer()">Submit</button>
+  <div id="result"></div>
+  <div class="stats" id="progress"></div>
+  <div class="stats" id="mastery"></div>
+  <button onclick="nextWord()">Next</button>
+</div>
+
+<script>
+// ======== INITIAL DATA ===========
+let vocab = [
+  {es:"hola", en:"hello", topic:"greetings"},
+  {es:"adiós", en:"goodbye", topic:"greetings"},
+  {es:"gracias", en:"thank you", topic:"greetings"},
+  {es:"por favor", en:"please", topic:"greetings"},
+  {es:"escuela", en:"school", topic:"education"},
+  {es:"profesor", en:"teacher", topic:"education"},
+  {es:"libro", en:"book", topic:"education"},
+  {es:"casa", en:"house", topic:"home"},
+  {es:"familia", en:"family", topic:"home"},
+  {es:"comida", en:"food", topic:"home"}
+];
+let history = {}; // word: {streak, mastered}
+let filtered = [];
+let currentWord, direction;
+let correctCount = 0, totalCount = 0;
+
+// ======== POPULATE TOPICS ===========
+function populateTopics() {
+  const topics = [...new Set(vocab.map(v => v.topic))];
+  const select = document.getElementById('topicSelect');
+  select.innerHTML = "<option value='all'>All Topics</option>";
+  topics.forEach(t => {
+    const option = document.createElement('option');
+    option.value = t; option.textContent = t[0].toUpperCase() + t.slice(1);
+    select.appendChild(option);
+  });
+}
+populateTopics();
+
+// ======== ADD NEW WORD ===========
+function addWord() {
+  const es = document.getElementById('newEs').value.trim();
+  const en = document.getElementById('newEn').value.trim();
+  const topic = document.getElementById('newTopic').value.trim().toLowerCase() || "general";
+  const msg = document.getElementById('addStatus');
+
+  if (!es || !en) { msg.textContent = "❌ Please fill both Spanish and English"; return; }
+
+  vocab.push({es, en, topic});
+  document.getElementById('newEs').value = '';
+  document.getElementById('newEn').value = '';
+  document.getElementById('newTopic').value = '';
+  msg.textContent = `✅ Added word: ${es} ↔ ${en} (${topic})`;
+
+  populateTopics();
+}
+
+// ======== START QUIZ ===========
+function startQuiz() {
+  direction = document.getElementById('direction').value;
+  const topic = document.getElementById('topicSelect').value;
+  const skip = document.getElementById('skipMastered').checked;
+
+  filtered = vocab.filter(v => topic === 'all' || v.topic === topic);
+  if (skip) filtered = filtered.filter(v => !history[v.es]?.mastered);
+  if (filtered.length === 0) { alert("No words available for this selection."); return; }
+
+  document.getElementById('setup').style.display = 'none';
+  document.getElementById('quiz-container').style.display = 'inline-block';
+  correctCount = totalCount = 0;
+  nextWord();
+}
+
+// ======== NEXT WORD ===========
+function nextWord() {
+  if (filtered.length === 0) { alert("No more words to practice!"); return; }
+
+  // Bias against mastered words
+  let pool = filtered.flatMap(v => {
+    const mastered = history[v.es]?.mastered;
+    return mastered ? Array(1).fill(v) : Array(3).fill(v);
+  });
+  currentWord = pool[Math.floor(Math.random() * pool.length)];
+
+  document.getElementById('word').textContent =
+    direction === 'es-en' ? currentWord.es : currentWord.en;
+  document.getElementById('answer').value = '';
+  document.getElementById('result').textContent = '';
+  updateStats();
+}
+
+// ======== CHECK ANSWER ===========
+function checkAnswer() {
+  const ans = document.getElementById('answer').value.trim().toLowerCase();
+  const correct = direction === 'es-en' ? currentWord.en.toLowerCase() : currentWord.es.toLowerCase();
+  const res = document.getElementById('result');
+
+  totalCount++;
+  if (ans === correct) {
+    correctCount++;
+    res.textContent = "✅ Correct!";
+    updateHistory(currentWord.es, true);
+  } else {
+    res.textContent = `❌ Incorrect! Correct answer: ${correct}`;
+    updateHistory(currentWord.es, false);
+  }
+  updateStats();
+}
+
+// ======== HISTORY & STATS ===========
+function updateHistory(wordEs, correct) {
+  if (!history[wordEs]) history[wordEs] = {streak:0, mastered:false};
+  let h = history[wordEs];
+  if (correct) h.streak++; else h.streak = 0;
+  if (h.streak >= 2) h.mastered = true;
+}
+
+function updateStats() {
+  const percent = totalCount > 0 ? Math.round((correctCount / totalCount) * 100) : 0;
+  document.getElementById('progress').textContent =
+    `Score: ${correctCount}/${totalCount} (${percent}%)`;
+
+  const mastered = Object.values(history).filter(h => h.mastered).length;
+  document.getElementById('mastery').textContent =
+    `Mastered: ${mastered}/${vocab.length}`;
+}
+</script>
+</body>
+</html>
